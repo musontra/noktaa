@@ -3,10 +3,13 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import IdeaScreen from './app/screens/IdeaScreen';
-import QuestionsScreen from './app/screens/QuestionsScreen';
-import SpecScreen from './app/screens/SpecScreen';
-import ExpertScreen from './app/screens/ExpertScreen';
+import IdeaScreen from './src/screens/IdeaScreen';
+import QuestionsScreen from './src/screens/QuestionsScreen';
+import SpecScreen from './src/screens/SpecScreen';
+import ExpertScreen from './src/screens/ExpertScreen';
+import VoiceScreen from './src/screens/VoiceScreen';
+import AvatarScreen from './src/screens/AvatarScreen';
+import ExpertBridgeScreen from './src/screens/ExpertBridgeScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -45,7 +48,22 @@ export default function App() {
           <Stack.Screen 
             name="ExpertScreen" 
             component={ExpertScreen} 
-            options={{ title: 'Uzman İncelemesi (HITL)' }} 
+            options={{ title: 'HITL Uzman Onay Paneli' }} 
+          />
+          <Stack.Screen 
+            name="VoiceScreen" 
+            component={VoiceScreen} 
+            options={{ title: '🎙️ Ses Görselleştirici' }} 
+          />
+          <Stack.Screen 
+            name="AvatarScreen" 
+            component={AvatarScreen} 
+            options={{ title: '🪞 Avatar' }} 
+          />
+          <Stack.Screen 
+            name="ExpertBridgeScreen" 
+            component={ExpertBridgeScreen} 
+            options={{ title: '📞 Uzman Köprüsü' }} 
           />
         </Stack.Navigator>
       </NavigationContainer>

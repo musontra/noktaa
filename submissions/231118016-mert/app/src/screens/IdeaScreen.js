@@ -51,10 +51,39 @@ const IdeaScreen = ({ navigation }) => {
         >
           <Text style={styles.buttonText}>Continue</Text>
         </TouchableOpacity>
+
+        {/* Yeni Katmanlar */}
+        <View style={styles.newLayersContainer}>
+          <Text style={styles.newLayersTitle}>Yeni Özellikler</Text>
+          <View style={styles.newLayersRow}>
+            <TouchableOpacity
+              style={styles.layerBtn}
+              onPress={() => navigation.navigate('VoiceScreen')}
+            >
+              <Text style={styles.layerBtnIcon}>🎙️</Text>
+              <Text style={styles.layerBtnText}>Ses{'\n'}Görsel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.layerBtn}
+              onPress={() => navigation.navigate('AvatarScreen')}
+            >
+              <Text style={styles.layerBtnIcon}>🪞</Text>
+              <Text style={styles.layerBtnText}>Avatar{'\n'}Lipsync</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.layerBtn, styles.layerBtnExpert]}
+              onPress={() => navigation.navigate('ExpertBridgeScreen')}
+            >
+              <Text style={styles.layerBtnIcon}>📞</Text>
+              <Text style={styles.layerBtnText}>Uzman{'\n'}Köprüsü</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
 };
+
 
 const styles = StyleSheet.create({
   container: {
@@ -124,6 +153,48 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: 'bold',
   },
+  newLayersContainer: {
+    marginTop: 28,
+    paddingTop: 20,
+    borderTopWidth: 1,
+    borderTopColor: '#e2e8f0',
+  },
+  newLayersTitle: {
+    fontSize: 13,
+    color: '#94a3b8',
+    fontWeight: '600',
+    textAlign: 'center',
+    marginBottom: 12,
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+  newLayersRow: {
+    flexDirection: 'row',
+    gap: 10,
+    justifyContent: 'center',
+  },
+  layerBtn: {
+    flex: 1,
+    backgroundColor: '#1e293b',
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+    gap: 4,
+  },
+  layerBtnExpert: {
+    borderWidth: 1,
+    borderColor: '#3b82f6',
+  },
+  layerBtnIcon: {
+    fontSize: 22,
+  },
+  layerBtnText: {
+    color: '#94a3b8',
+    fontSize: 11,
+    textAlign: 'center',
+    lineHeight: 16,
+  },
 });
 
 export default IdeaScreen;
+

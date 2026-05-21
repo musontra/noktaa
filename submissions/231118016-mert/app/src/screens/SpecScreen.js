@@ -3,21 +3,44 @@ import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity
 import ScoreCard from '../components/ScoreCard';
 import MissingFields from '../components/MissingFields';
 import { callGeminiAPI } from '../utils/geminiApi';
+import AvatarWidget from '../components/AvatarWidget';
 
 const SpecScreen = ({ route, navigation }) => {
-  const { idea, apiKey, answers, questions } = route.params || {};
+  const { idea, apiKey, answers, questions, failCount = 0 } = route.params || {};
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [specData, setSpecData] = useState({ score: 0, missingFields: [], specSections: [] });
+  const [speaking, setSpeaking] = useState(false);
+  const [isRollback, setIsRollback] = useState(false);
 
   useEffect(() => {
     generateSpecification();
+    return () => {
+      window.speechSynthesis?.cancel();
+    };
   }, []);
+
+  const speakText = (text) => {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'tr-TR';
+      utterance.pitch = 1.1;
+      utterance.rate = 1.0;
+      
+      utterance.onstart = () => setSpeaking(true);
+      utterance.onend = () => setSpeaking(false);
+      utterance.onerror = () => setSpeaking(false);
+      
+      window.speechSynthesis.speak(utterance);
+    }
+  };
 
   const generateSpecification = async () => {
     setLoading(true);
     setError('');
+    setIsRollback(false);
 
     const formattedQnA = questions.map(q => `Q: ${q.desc}\nA: ${answers[q.key] || 'No answer provided'}`).join('\n\n');
 
@@ -27,18 +50,18 @@ ${formattedQnA}
 
 Based on this information, act as an expert technical Product Manager. Please analyze the feasibility and depth of the idea.
 Provide:
-1. A 'score' between 0 and 100 based on the quality and completeness of the user's answers.
+1. A 'score' between 0 and 100 based on the quality and completeness of the user's answers. (If the answers are very short, vague, or "bilmiyorum", score it below 50).
 2. A 'missingFields' array of short string descriptions pointing out what is vague or entirely missing.
 3. A 'specSections' array containing the final 1-page Product Specification. Each section needs a 'title' and 'content' (paragraph length).
 
-Return the result STRICTLY as a raw JSON object. Do NOT wrap it in \`\`\`json markdown blocks.
+Return the result STRICTLY as a raw JSON object. Do NOT wrap it in \`\`\`json markdown blocks. Make sure all titles and content are in Turkish.
 Example format:
 {
   "score": 75,
   "missingFields": ["Monetization strategy", "Security constraints"],
   "specSections": [
-    {"title": "Overview", "content": "The app is a..."},
-    {"title": "Target Audience", "content": "Aimed at..."}
+    {"title": "Genel Bakış", "content": "Bu uygulama..."},
+    {"title": "Hedef Kitle", "content": "..."}
   ]
 }`;
 
@@ -47,21 +70,49 @@ Example format:
       const cleanJsonStr = responseText.replace(/```json/g, '').replace(/```/g, '').trim();
       const generatedSpec = JSON.parse(cleanJsonStr);
       
+      // FORGE LOOP ROLLBACK LOGIC
+      if (generatedSpec.score < 50) {
+        const newFailCount = failCount + 1;
+        
+        if (newFailCount >= 2) {
+          // 2. kez başarısız olursa Expert Bridge'e at
+          speakText("Görünüşe göre bu fikri tanımlamakta zorlanıyoruz. Seni bir insana, yani Uzman Köprüsü'ne aktarıyorum.");
+          setTimeout(() => {
+            navigation.replace('ExpertBridgeScreen', { failCount: newFailCount });
+          }, 3000);
+          return;
+        } else {
+          // İlk başarısızlıkta Rollback yap
+          setSpecData(generatedSpec);
+          setIsRollback(true);
+          speakText(`Cevapların maalesef yetersiz kaldı. Skorun ${generatedSpec.score}. Lütfen geri dönüp daha detaylı cevaplar ver, aksi takdirde seni bir uzmana aktarmak zorunda kalacağım.`);
+          setLoading(false);
+          return;
+        }
+      }
+
       setSpecData(generatedSpec);
+      speakText(`Tebrikler! Fikrin yeterince olgun. Skorun ${generatedSpec.score}. İşte senin için hazırladığım ürün spesifikasyonu.`);
     } catch (err) {
       console.error(err);
-      setError('Failed to generate specification. The AI returned an invalid format or API request failed.');
+      setError('Spec üretilirken bir hata oluştu veya AI geçerli bir format döndüremedi.');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleRollback = () => {
+    window.speechSynthesis?.cancel();
+    // Go back to QuestionsScreen but keep the answers so they can edit
+    navigation.navigate('QuestionsScreen', { idea, apiKey });
   };
 
   if (loading) {
     return (
       <View style={styles.centerContainer}>
         <ActivityIndicator size="large" color="#0f3460" />
-        <Text style={styles.loadingText}>Synthesizing your Specification...</Text>
-        <Text style={styles.loadingSubText}>AI is calculating readiness score and generating the PRD</Text>
+        <Text style={styles.loadingText}>Spec Sentezleniyor...</Text>
+        <Text style={styles.loadingSubText}>AI kalite skorunu hesaplıyor ve PRD oluşturuyor</Text>
       </View>
     );
   }
@@ -71,7 +122,30 @@ Example format:
       <View style={styles.centerContainer}>
         <Text style={styles.errorText}>{error}</Text>
         <TouchableOpacity style={styles.retryButton} onPress={generateSpecification}>
-          <Text style={styles.retryText}>Try Again</Text>
+          <Text style={styles.retryText}>Tekrar Dene</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  if (isRollback) {
+    return (
+      <View style={styles.centerContainer}>
+        <View style={styles.avatarWrapper}>
+          <AvatarWidget speaking={speaking} width={120} height={120} />
+        </View>
+        <Text style={[styles.headerTitle, { color: '#ef4444', marginTop: 20 }]}>Rollback (Yetersiz Detay)</Text>
+        <Text style={styles.loadingText}>Skorun: {specData.score}/100</Text>
+        <Text style={styles.loadingSubText}>Cevapların çok kısa veya yetersiz olduğu için Spec oluşturulamadı.</Text>
+        <View style={styles.specContainer}>
+          <Text style={styles.specTitleIntro}>Eksik Noktalar:</Text>
+          {specData.missingFields?.map((field, i) => (
+            <Text key={i} style={{ color: '#ef4444', marginBottom: 4 }}>• {field}</Text>
+          ))}
+        </View>
+        <TouchableOpacity style={[styles.expertButton, { marginTop: 30 }]} onPress={handleRollback}>
+          <Text style={styles.expertButtonText}>Sorulara Geri Dön ve Düzelt</Text>
+          <Text style={styles.expertButtonSub}>Kalan deneme hakkın: 1 (Sonrasında Uzman Köprüsü)</Text>
         </TouchableOpacity>
       </View>
     );
@@ -79,16 +153,21 @@ Example format:
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.scrollContainer}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>AI Specification</Text>
-        <Text style={styles.headerSubtitle}>Generated directly by Gemini</Text>
+      <View style={styles.headerRow}>
+        <View style={styles.headerTextContainer}>
+          <Text style={styles.headerTitle}>AI Spesifikasyonu</Text>
+          <Text style={styles.headerSubtitle}>Gemini tarafından üretildi</Text>
+        </View>
+        <View style={styles.smallAvatarWrapper}>
+          <AvatarWidget speaking={speaking} width={60} height={60} />
+        </View>
       </View>
 
       <ScoreCard score={specData.score || 0} />
       <MissingFields fields={specData.missingFields || []} />
 
       <View style={styles.specContainer}>
-        <Text style={styles.specTitleIntro}>Original Idea:</Text>
+        <Text style={styles.specTitleIntro}>Orijinal Fikir:</Text>
         <Text style={styles.specTextIntro}>{idea || 'No idea provided.'}</Text>
 
         <View style={styles.divider} />
@@ -104,13 +183,14 @@ Example format:
       {/* HITL — Uzman İncelemesi Butonu */}
       <TouchableOpacity
         style={styles.expertButton}
-        onPress={() =>
+        onPress={() => {
+          window.speechSynthesis?.cancel();
           navigation.navigate('ExpertScreen', {
             idea,
             score: specData.score || 0,
             specSections: specData.specSections || [],
-          })
-        }
+          });
+        }}
       >
         <Text style={styles.expertButtonText}>👨‍⚖️  Uzmana Gönder (HITL)</Text>
         <Text style={styles.expertButtonSub}>Kıdemli danışman spec'ini incelesin</Text>
@@ -136,9 +216,32 @@ const styles = StyleSheet.create({
   scrollContainer: {
     padding: 24,
   },
-  header: {
-    marginBottom: 10,
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
+    marginBottom: 20,
+  },
+  headerTextContainer: {
+    flex: 1,
+  },
+  avatarWrapper: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    overflow: 'hidden',
+    borderWidth: 3,
+    borderColor: '#ef4444',
+    backgroundColor: '#1e293b',
+  },
+  smallAvatarWrapper: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: '#22c55e',
+    backgroundColor: '#1e293b',
   },
   headerTitle: {
     fontSize: 28,
@@ -155,6 +258,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 16,
     overflow: 'hidden',
+    alignSelf: 'flex-start',
   },
   loadingText: {
     fontSize: 18,
@@ -195,6 +299,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.05,
     shadowRadius: 2,
     elevation: 2,
+    width: '100%',
   },
   specTitleIntro: {
     fontSize: 14,

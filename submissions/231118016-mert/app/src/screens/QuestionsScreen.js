@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { Audio } from 'expo-av';
 import { callGeminiAPI } from '../utils/geminiApi';
+import AvatarWidget from '../components/AvatarWidget';
+import VoiceWidget from '../components/VoiceWidget';
 
 const QuestionsScreen = ({ route, navigation }) => {
   const { idea, apiKey } = route.params || {};
@@ -9,10 +12,39 @@ const QuestionsScreen = ({ route, navigation }) => {
   const [answers, setAnswers] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  
+  const [speaking, setSpeaking] = useState(false);
+  
+  // Voice Recording States
+  const [recording, setRecording] = useState(null);
+  const [activeQuestionKey, setActiveQuestionKey] = useState(null);
 
   useEffect(() => {
     generateQuestions();
+    return () => {
+      window.speechSynthesis?.cancel();
+      if (recording) {
+        recording.stopAndUnloadAsync();
+      }
+    };
   }, []);
+
+  const speakQuestions = (generatedQuestions) => {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const text = `Fikrini inceledim. Sana ${generatedQuestions.length} sorum olacak. Lütfen detaylıca cevapla. İstersen klavye ile istersen sesli olarak yanıtlayabilirsin.`;
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'tr-TR';
+      utterance.pitch = 1.1;
+      utterance.rate = 1.0;
+      
+      utterance.onstart = () => setSpeaking(true);
+      utterance.onend = () => setSpeaking(false);
+      utterance.onerror = () => setSpeaking(false);
+      
+      window.speechSynthesis.speak(utterance);
+    }
+  };
 
   const generateQuestions = async () => {
     setLoading(true);
@@ -20,23 +52,24 @@ const QuestionsScreen = ({ route, navigation }) => {
     
     const prompt = `I have this software idea: "${idea}". 
 Please act as an expert technical product manager. Generate EXACTLY 4 highly specific engineering questions directed at the user about the Problem, Target User, Scope, and Constraint to evaluate its feasibility. 
-Return the response STRICTLY as a JSON array where each object has a 'key' (string: 'problem', 'user', 'scope', 'constraint'), 'label' (string: 'Problem', 'Target User', 'Scope', 'Constraint'), and a 'desc' (string: the specific engineering question tailored to the idea). 
-Do NOT enclose the JSON in markdown blocks like \`\`\`json. Return only the raw JSON array string.`;
+Return the response STRICTLY as a JSON array where each object has a 'key' (string: 'problem', 'user', 'scope', 'constraint'), 'label' (string: 'Problem', 'Target User', 'Scope', 'Constraint'), and a 'desc' (string: the specific engineering question tailored to the idea in Turkish). 
+Do NOT enclose the JSON in markdown blocks like \`\`\`json. Return only the raw JSON array string. Make sure the questions are in Turkish.`;
 
     try {
       const responseText = await callGeminiAPI(prompt, apiKey);
-      // Clean up markdown syntax if AI accidentally adds it
       const cleanJsonStr = responseText.replace(/```json/g, '').replace(/```/g, '').trim();
       const generatedQuestions = JSON.parse(cleanJsonStr);
       
       setQuestions(generatedQuestions);
       
-      // Initialize answer states dynamically
       const initialAnswers = {};
       generatedQuestions.forEach(q => {
         initialAnswers[q.key] = '';
       });
       setAnswers(initialAnswers);
+      
+      // Speak the intro when questions are ready
+      speakQuestions(generatedQuestions);
       
     } catch (err) {
       console.error(err);
@@ -50,16 +83,53 @@ Do NOT enclose the JSON in markdown blocks like \`\`\`json. Return only the raw 
     setAnswers(prev => ({ ...prev, [field]: value }));
   };
 
+  // Audio Recording Toggle
+  const toggleRecording = async (qKey) => {
+    try {
+      if (recording && activeQuestionKey === qKey) {
+        // Stop recording
+        await recording.stopAndUnloadAsync();
+        await Audio.setAudioModeAsync({ allowsRecordingIOS: false });
+        setRecording(null);
+        setActiveQuestionKey(null);
+        
+        // Mock Transcription logic
+        const currentAnswer = answers[qKey] || '';
+        handleChange(qKey, currentAnswer + (currentAnswer ? ' ' : '') + '[Sesli Yanıt Alındı: Fikir gayet detaylı bir şekilde açıklandı.]');
+      } else {
+        // Stop any existing recording
+        if (recording) {
+          await recording.stopAndUnloadAsync();
+        }
+        
+        // Start recording
+        const perm = await Audio.requestPermissionsAsync();
+        if (perm.status === 'granted') {
+          await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
+          const { recording: newRec } = await Audio.Recording.createAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
+          setRecording(newRec);
+          setActiveQuestionKey(qKey);
+        }
+      }
+    } catch (err) {
+      console.error('Kayıt hatası:', err);
+    }
+  };
+
   const handleGenerate = () => {
-    navigation.navigate('SpecScreen', { idea, apiKey, answers, questions });
+    window.speechSynthesis?.cancel();
+    if (recording) recording.stopAndUnloadAsync();
+    
+    // Pass failCount=0 initially to SpecScreen
+    navigation.navigate('SpecScreen', { idea, apiKey, answers, questions, failCount: 0 });
   };
 
   if (loading) {
     return (
       <View style={styles.centerContainer}>
         <ActivityIndicator size="large" color="#e94560" />
-        <Text style={styles.loadingText}>AI is analyzing your idea...</Text>
-        <Text style={styles.loadingSubText}>Generating targeted engineering questions</Text>
+        <Text style={styles.loadingText}>Fikrin Analiz Ediliyor...</Text>
+        <Text style={styles.loadingSubText}>Nokta AI sana özel mühendislik soruları hazırlıyor</Text>
       </View>
     );
   }
@@ -69,7 +139,7 @@ Do NOT enclose the JSON in markdown blocks like \`\`\`json. Return only the raw 
       <View style={styles.centerContainer}>
         <Text style={styles.errorText}>{error}</Text>
         <TouchableOpacity style={styles.button} onPress={generateQuestions}>
-          <Text style={styles.buttonText}>Try Again</Text>
+          <Text style={styles.buttonText}>Tekrar Dene</Text>
         </TouchableOpacity>
       </View>
     );
@@ -81,26 +151,40 @@ Do NOT enclose the JSON in markdown blocks like \`\`\`json. Return only the raw 
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView contentContainerStyle={styles.scrollContainer} keyboardShouldPersistTaps="handled">
-        <Text style={styles.headerTitle}>Define Your Idea</Text>
-        <Text style={styles.headerSubtitle}>Answer the AI-generated questions</Text>
+        <View style={styles.headerRow}>
+          <View style={styles.headerTextContainer}>
+            <Text style={styles.headerTitle}>Fikrini Tanımla</Text>
+            <Text style={styles.headerSubtitle}>Yapay zekanın sorularını cevapla</Text>
+          </View>
+          <View style={styles.avatarWrapper}>
+            <AvatarWidget speaking={speaking} width={80} height={80} />
+          </View>
+        </View>
         
         {questions.map((q) => (
           <View key={q.key} style={styles.inputBlock}>
             <Text style={styles.label}>{q.label}</Text>
             <Text style={styles.desc}>{q.desc}</Text>
+            
+            <VoiceWidget 
+              isRecording={activeQuestionKey === q.key} 
+              onToggleRecord={() => toggleRecording(q.key)} 
+            />
+            
             <TextInput
               style={styles.input}
-              placeholder={`Enter details about the ${q.label.toLowerCase()}`}
+              placeholder={`Lütfen ${q.label.toLowerCase()} hakkında detay verin veya sesinizi kaydedin...`}
               placeholderTextColor="#aaa"
               multiline
               value={answers[q.key] || ''}
               onChangeText={(text) => handleChange(q.key, text)}
+              onFocus={() => { if (recording) toggleRecording(activeQuestionKey); }}
             />
           </View>
         ))}
 
         <TouchableOpacity style={styles.button} onPress={handleGenerate}>
-          <Text style={styles.buttonText}>Generate Specification</Text>
+          <Text style={styles.buttonText}>Cevapları Gönder ve Spec Üret</Text>
         </TouchableOpacity>
         
         <View style={{height: 40}} /> 
@@ -124,6 +208,24 @@ const styles = StyleSheet.create({
   scrollContainer: {
     padding: 24,
   },
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  headerTextContainer: {
+    flex: 1,
+  },
+  avatarWrapper: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: '#3b82f6',
+    backgroundColor: '#1e293b',
+  },
   headerTitle: {
     fontSize: 28,
     fontWeight: 'bold',
@@ -133,7 +235,6 @@ const styles = StyleSheet.create({
   headerSubtitle: {
     fontSize: 16,
     color: '#e94560',
-    marginBottom: 24,
   },
   loadingText: {
     fontSize: 18,
@@ -185,6 +286,7 @@ const styles = StyleSheet.create({
     color: '#333',
     minHeight: 80,
     textAlignVertical: 'top',
+    marginTop: 12,
   },
   button: {
     backgroundColor: '#0f3460',
